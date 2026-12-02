@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\UserService;
+use DomainException;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
@@ -13,10 +15,14 @@ use Illuminate\Validation\Rule;
  */
 class UserManagementController extends Controller
 {
+    public function __construct(
+        protected UserService $userService
+    ) {}
+
     public function index()
     {
         return view('admin.users', [
-            'users' => User::orderBy('role')->orderBy('name')->get(),
+            'users' => $this->userService->all(),
             'roles' => User::ROLES,
         ]);
     }
@@ -31,14 +37,7 @@ class UserManagementController extends Controller
             'role'         => ['required', Rule::in(array_keys(User::ROLES))],
         ]);
 
-        $user = new User([
-            'name'         => $d['name'],
-            'organization' => $d['organization'] ?? null,
-            'email'        => $d['email'],
-            'password'     => $d['password'],
-        ]);
-        $user->role = $d['role'];
-        $user->save();
+        $user = $this->userService->create($d);
 
         return redirect()->route('admin.users')->with('success', "Account {$user->email} created as {$user->role}.");
     }
@@ -47,23 +46,22 @@ class UserManagementController extends Controller
     {
         $d = $r->validate(['role' => ['required', Rule::in(array_keys(User::ROLES))]]);
 
-        if ($user->is($r->user())) {
-            return back()->with('error', 'You cannot change your own role.');
+        try {
+            $this->userService->changeRole($user, $d['role'], $r->user());
+        } catch (DomainException $e) {
+            return back()->with('error', $e->getMessage());
         }
-
-        $user->role = $d['role'];
-        $user->save();
 
         return redirect()->route('admin.users')->with('success', "{$user->email} is now {$user->role}.");
     }
 
     public function destroy(Request $r, User $user)
     {
-        if ($user->is($r->user())) {
-            return back()->with('error', 'You cannot delete your own account.');
+        try {
+            $this->userService->delete($user, $r->user());
+        } catch (DomainException $e) {
+            return back()->with('error', $e->getMessage());
         }
-
-        $user->delete();
 
         return redirect()->route('admin.users')->with('success', 'Account deleted.');
     }

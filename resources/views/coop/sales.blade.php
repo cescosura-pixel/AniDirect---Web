@@ -3,39 +3,38 @@
 @section('title', 'Sales')
 @section('crumb', 'Sales / Revenue Analytics')
 @section('heading', 'Revenue Analytics')
-@section('subtitle', 'Monitor sales performance, revenue trends and outstanding receivables.')
-
-@section('actions')
-<button class="btn">Export Sales Report</button>
-@endsection
+@section('subtitle', 'Sales from accepted and completed orders.')
 
 @section('content')
 <div class="stats">
-    <div class="card stat">
-        <small>Total Volume Sold</small>
-        <b>1,240,500 kg</b>
-        <em>+12.4% vs last month</em>
-    </div>
-    <div class="card stat">
-        <small>Gross Revenue</small>
-        <b>₱482,000</b>
-        <em>Across 9 commodity lots</em>
-    </div>
-    <div class="card stat">
-        <small>Avg Price / kg</small>
-        <b>₱38.90</b>
-    </div>
-    <div class="card stat">
-        <small>Open Receivables</small>
-        <b>₱96,500</b>
-        <em class="w">3 invoices</em>
-    </div>
+    <div class="card stat"><small>Total volume sold</small><b>{{ number_format($kg) }} kg</b><em>Accepted + completed orders</em></div>
+    <div class="card stat"><small>Gross revenue</small><b>₱{{ number_format($revenue, 2) }}</b><em>Across {{ $lots }} {{ $lots === 1 ? 'commodity' : 'commodities' }}</em></div>
+    <div class="card stat"><small>Avg price / kg</small><b>₱{{ number_format($avg, 2) }}</b></div>
+    <div class="card stat"><small>Open receivables</small><b>₱{{ number_format($receivable, 2) }}</b><em @class(['w' => $receivableN > 0])>{{ $receivableN }} {{ $receivableN === 1 ? 'order' : 'orders' }} awaiting buyer receipt</em></div>
 </div>
 
 <div class="card chart">
-    <h3>Monthly Revenue (₱ thousand)</h3>
-    <div class="bars"
-         data-bars="[210,260,240,330,390,482]"
-         data-labels='["May","Jun","Jul","Aug","Sep","Oct"]'></div>
+    <h3>Monthly revenue (₱ thousand)</h3>
+    @if(array_sum($chart['values']) > 0)
+        <div class="bars" data-bars='@json($chart['values'])' data-labels='@json($chart['labels'])'></div>
+    @else
+        <p class="muted center">No confirmed sales yet.</p>
+    @endif
 </div>
+
+@if($byCommodity->isNotEmpty())
+<div class="card" style="margin-top:14px">
+    <h3>Sales by commodity</h3>
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>Commodity</th><th>Volume sold</th><th>Revenue</th></tr></thead>
+        <tbody>
+        @foreach($byCommodity as $row)
+          <tr><td>{{ $row->name }}</td><td>{{ number_format($row->kg) }} kg</td><td>₱{{ number_format($row->revenue, 2) }}</td></tr>
+        @endforeach
+        </tbody>
+      </table>
+    </div>
+</div>
+@endif
 @endsection

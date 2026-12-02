@@ -29,6 +29,13 @@
       ['section'=>'SYSTEM MANAGEMENT','items'=>['audit'=>['◈','Compliance Audits'],'claims'=>['⚑','Dispute Resolution'],'users'=>['♙','User Management'],'logs'=>['⌁','Security Logs']]],
     ],
   ];
+  // Real order activity for the bell (admin has none).
+  $notifOrders = collect(); $notifCount = 0;
+  if (in_array($role, ['coop', 'buyer'], true)) {
+    $col = $role === 'coop' ? 'coop_id' : 'buyer_id';
+    $notifOrders = \App\Models\Order::with('items')->where($col, $u->id)->latest('updated_at')->take(3)->get();
+    $notifCount = \App\Models\Order::where($col, $u->id)->where('status', $role === 'coop' ? 'pending' : 'accepted')->count();
+  }
 @endphp
 <header class="topbar">
   <button class="burger" id="burger" aria-label="Open navigation" aria-expanded="false">☰</button>
@@ -36,8 +43,15 @@
   <div class="top-right">
     <div class="system-state"><i></i>{{ $role === 'admin' ? 'SYSTEM OPERATIONAL' : 'SECURE PORTAL' }}</div>
     <div class="dd">
-      <button class="icon-button bell" data-dd="notif" aria-label="Notifications">♧<span class="notification-dot"></span></button>
-      <div class="dd-menu" id="notif"><div class="dropdown-title">Notifications <span class="badge info">3 new</span></div><p><b>New procurement order</b><small>DepEd Misamis Oriental · 2 min ago</small></p><p><b>Dispatch status updated</b><small>Order ORD-2025-084 · 16 min ago</small></p><p><b>Regional price cap updated</b><small>Market intelligence · 1 hour ago</small></p></div>
+      <button class="icon-button bell" data-dd="notif" aria-label="Notifications">♧@if($notifCount > 0)<span class="notification-dot"></span>@endif</button>
+      <div class="dd-menu" id="notif">
+        <div class="dropdown-title">Notifications @if($notifCount > 0)<span class="badge info">{{ $notifCount }} {{ $role === 'coop' ? 'pending' : 'to receive' }}</span>@endif</div>
+        @forelse($notifOrders as $n)
+          <p><b>{{ $n->reference }} · {{ $n->label() }}</b><small>{{ $n->summary() }} · {{ $n->updated_at->diffForHumans() }}</small></p>
+        @empty
+          <p><b>No notifications</b><small>{{ $role === 'admin' ? 'Nothing to review.' : 'Order updates will show up here.' }}</small></p>
+        @endforelse
+      </div>
     </div>
     <div class="account">
       <span class="avatar">{{ strtoupper(substr($u->name, 0, 1)) }}</span>
@@ -70,6 +84,21 @@
   </main>
 </div>
 <script src="{{ asset('js/app.js') }}"></script>
+<script>
+// Prevent double submits: forms marked data-once lock their buttons after the first submit.
+document.addEventListener('submit', e => {
+  const f = e.target;
+  if (!(f instanceof HTMLFormElement) || f.dataset.once === undefined) return;
+  if (f.dataset.sent) { e.preventDefault(); return; }
+  f.dataset.sent = '1';
+  setTimeout(() => f.querySelectorAll('button').forEach(b => { b.disabled = true; }), 0);
+});
+// Back/forward cache: make the page usable again.
+window.addEventListener('pageshow', e => {
+  if (!e.persisted) return;
+  document.querySelectorAll('form[data-once]').forEach(f => { delete f.dataset.sent; f.querySelectorAll('button').forEach(b => { b.disabled = false; }); });
+});
+</script>
 @stack('scripts')
 </body>
 </html>

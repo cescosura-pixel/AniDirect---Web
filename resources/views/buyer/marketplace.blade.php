@@ -6,69 +6,128 @@
 @section('subtitle', 'Browse available produce from verified local cooperatives and build your procurement requisition.')
 
 @section('content')
-<div class="market-banner">
-    <div>
-        <span class="eyebrow">SAGIP SAKA ACCREDITED SUPPLIERS</span>
-        <h2>Fresh from local farms.<br>Ready for your institution.</h2>
-        <p>Source quality agricultural produce directly from accredited cooperatives.</p>
-    </div>
-    <div class="market-banner-mark">Ani<span>Direct</span></div>
-</div>
+@if($errors->any())<div class="alert err">{{ $errors->first() }}</div>@endif
+@foreach($notices as $n)<div class="alert err">{{ $n }}</div>@endforeach
 
+{{-- ===== Requisition (cart) ===== --}}
+<section class="card" id="requisition" style="margin-bottom:16px">
+  <h3>Your requisition @if($lines->count())<span class="badge info">{{ $lines->count() }} {{ $lines->count() === 1 ? 'item' : 'items' }}</span>@endif</h3>
+
+  @if($lines->isEmpty())
+    <p class="muted small" style="margin:8px 0 2px">Nothing here yet. Enter a quantity on any produce card below and click “Add to requisition”.</p>
+  @else
+    <form id="reqForm" method="POST" action="{{ route('buyer.cart.update') }}" data-once>
+      @csrf
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead><tr><th>Produce</th><th>Cooperative</th><th>Price / kg</th><th>Quantity (kg)</th><th>Subtotal</th><th></th></tr></thead>
+          <tbody>
+          @foreach($lines as $line)
+            @php $l = $line['listing']; @endphp
+            <tr>
+              <td><b>{{ $l->name }}</b></td>
+              <td>{{ $l->owner->organization ?? $l->owner->name }}</td>
+              <td>₱{{ number_format($l->price_per_kg, 2) }}</td>
+              <td>
+                <input type="number" name="qty[{{ $l->id }}]" value="{{ $line['qty'] }}" min="0" max="{{ $l->stock_kg }}" step="1"
+                       style="width:100px" aria-label="Quantity of {{ $l->name }} in kg">
+                <small class="muted">max {{ number_format($l->stock_kg) }}</small>
+              </td>
+              <td>₱{{ number_format($line['qty'] * (float) $l->price_per_kg, 2) }}</td>
+              <td><button type="submit" form="rm-{{ $l->id }}" class="btn sm danger">Remove</button></td>
+            </tr>
+          @endforeach
+          </tbody>
+          <tfoot><tr><td colspan="4" style="text-align:right"><b>Total</b></td><td colspan="2"><b>₱{{ number_format($total, 2) }}</b></td></tr></tfoot>
+        </table>
+      </div>
+
+      @if($lines->pluck('listing.user_id')->unique()->count() > 1)
+        <p class="muted small" style="margin:8px 0">Your items come from {{ $lines->pluck('listing.user_id')->unique()->count() }} cooperatives, so one order will be created for each.</p>
+      @endif
+
+      <div class="form-grid" style="margin-top:12px">
+        <label>Delivery date
+          <input type="date" name="delivery_date" min="{{ $minDate }}" value="{{ old('delivery_date') }}" required>
+        </label>
+        <label>Order notes (optional)
+          <input name="notes" maxlength="500" value="{{ old('notes') }}" placeholder="Delivery address, receiving hours, packaging">
+        </label>
+      </div>
+
+      <div class="actions" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn primary" formaction="{{ route('buyer.cart.checkout') }}"
+                data-confirm="Place order for ₱{{ number_format($total, 2) }}? The cooperative will review it and stock will be reserved for you.">Place order</button>
+        <button class="btn" type="submit">Update quantities</button>
+        <button class="btn danger" type="submit" form="clearReq" data-confirm="Remove everything from your requisition?">Clear all</button>
+      </div>
+      <p class="muted small" style="margin-top:8px">Prices are confirmed at checkout. Set a quantity to 0 and click “Update quantities” to remove an item.</p>
+    </form>
+
+    {{-- Separate forms (forms cannot be nested) --}}
+    <form id="clearReq" method="POST" action="{{ route('buyer.cart.clear') }}">@csrf @method('DELETE')</form>
+    @foreach($lines as $line)
+      <form id="rm-{{ $line['listing']->id }}" method="POST" action="{{ route('buyer.cart.remove', $line['listing']) }}">@csrf @method('DELETE')</form>
+    @endforeach
+  @endif
+</section>
+
+{{-- ===== Catalog ===== --}}
 <div class="toolbar market-toolbar">
     <input placeholder="Search produce, commodity or cooperative..." data-search="#mk">
 
-    <select data-cards="#mk">
+    <select data-cards="#mk" aria-label="Category">
         <option value="">All categories</option>
-        <option>Root Crops</option>
-        <option>Vegetables</option>
-        <option>Fruits</option>
-    </select>
-
-    <select>
-        <option>Sort: Recommended</option>
-        <option>Price: Low to high</option>
-        <option>Available stock</option>
+        @foreach(\App\Models\ProduceListing::CATEGORIES as $c)<option>{{ $c }}</option>@endforeach
     </select>
 </div>
 
+@if($listings->isEmpty())
+  <div class="card" style="text-align:center;padding:34px 12px">
+    <b>No produce is available right now</b>
+    <p class="muted small" style="margin-top:6px">Cooperatives haven't listed any in-stock produce yet. Please check back soon.</p>
+  </div>
+@else
 <div class="cards" id="mk">
-    @foreach([
-        ['Sweet Potato', 'Root Crops', 'Madrid Agrarian Coop', '₱45 / kg', '1,950 kg', '🍠', 'Produce ready for bulk procurement'],
-        ['Carrots',      'Vegetables', 'Surigao Farmers Coop', '₱40 / kg', '3,000 kg', '🥕', 'Freshly harvested · Grade A'],
-        ['Saba Banana',  'Fruits',     'Placer Farmers MPC',   '₱32 / kg', '5,200 kg', '🍌', 'Available for scheduled delivery'],
-        ['Cassava',      'Root Crops', 'Madrid Agrarian Coop', '₱18 / kg', '4,100 kg', '🥔', 'Locally grown root crop'],
-        ['Pechay',       'Vegetables', 'Mainit Growers MPC',   '₱35 / kg', '900 kg',   '🥬', 'Fresh leafy vegetables'],
-    ] as [$n, $c, $co, $p, $s, $emoji, $desc])
-        <article class="card produce-card item" data-cat="{{ $c }}">
+    @php $emoji = ['Fruits' => '🍌', 'Root Crops' => '🥔', 'Vegetables' => '🥕']; @endphp
+    @foreach($listings as $l)
+        @php $inCart = $cart[$l->id] ?? 0; $left = $l->stock_kg - $inCart; @endphp
+        <article class="card produce-card item" data-cat="{{ $l->category }}">
             <div class="produce-art">
-                <span class="produce-category">{{ $c }}</span>
-                <span class="produce-emoji">{{ $emoji }}</span>
+                <span class="produce-category">{{ $l->category }}</span>
+                <span class="produce-emoji">{{ $emoji[$l->category] ?? '🌾' }}</span>
                 <small>VERIFIED COOPERATIVE</small>
             </div>
 
             <div class="produce-info">
-                <h3>{{ $n }}</h3>
-                <p class="muted small">{{ $co }}</p>
-                <p class="muted small">{{ $desc }}</p>
+                <h3>{{ $l->name }}</h3>
+                <p class="muted small">{{ $l->owner->organization ?? $l->owner->name }}</p>
+                <p class="muted small">
+                    @if($l->harvest_date)Harvest {{ $l->harvest_date->format('d M Y') }}@endif
+                    @if($l->notes) · {{ $l->notes }}@endif
+                </p>
 
                 <div class="produce-meta">
-                    <span>
-                        <small>AVAILABLE STOCK</small>
-                        <b>{{ $s }}</b>
-                    </span>
-                    <span>
-                        <small>UNIT PRICE</small>
-                        <b class="price">{{ $p }}</b>
-                    </span>
+                    <span><small>AVAILABLE STOCK</small><b>{{ number_format($l->stock_kg) }} kg</b></span>
+                    <span><small>UNIT PRICE</small><b class="price">₱{{ number_format($l->price_per_kg, 2) }} / kg</b></span>
                 </div>
 
-                <button class="btn primary block sm"
-                        onclick="this.textContent='Added to requisition ✓'; this.disabled=true">
-                    ＋ Add to requisition
-                </button>
+                @if($inCart)<p class="small" style="color:var(--teal-dark);font-weight:700;margin:6px 0">In requisition: {{ number_format($inCart) }} kg</p>@endif
+
+                @if($left < 1)
+                    <button class="btn block sm" disabled>Maximum quantity in requisition</button>
+                @else
+                    <form method="POST" action="{{ route('buyer.cart.add', $l) }}" data-once style="display:flex;gap:6px">
+                        @csrf
+                        <input type="number" name="quantity_kg" min="1" max="{{ $left }}" step="1" required placeholder="kg"
+                               style="width:90px" aria-label="Quantity of {{ $l->name }} in kg">
+                        <button class="btn primary sm" style="flex:1">＋ Add to requisition</button>
+                    </form>
+                    <small class="muted">You can add up to {{ number_format($left) }} kg</small>
+                @endif
             </div>
         </article>
     @endforeach
 </div>
+@endif
 @endsection

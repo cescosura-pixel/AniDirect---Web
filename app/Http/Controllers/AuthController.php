@@ -3,12 +3,16 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\AuthService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
 
 class AuthController extends Controller
 {
+    public function __construct(
+        protected AuthService $authService
+    ) {}
+
     public function showLogin()
     {
         return view('auth.login');
@@ -28,7 +32,7 @@ class AuthController extends Controller
         ]);
 
         // The role is NOT taken from the form; it comes from the users table.
-        if (! Auth::attempt($credentials)) {
+        if (! $this->authService->attempt($credentials)) {
             return back()
                 ->withErrors(['email' => 'These credentials do not match our records.'])
                 ->onlyInput('email');
@@ -36,7 +40,7 @@ class AuthController extends Controller
 
         $r->session()->regenerate();
 
-        return redirect()->route(Auth::user()->dashboardRoute());
+        return redirect()->route($r->user()->dashboardRoute());
     }
 
     public function register(Request $r)
@@ -50,21 +54,14 @@ class AuthController extends Controller
             'role'         => ['required', Rule::in(array_keys(User::PUBLIC_ROLES))],
         ]);
 
-        $user = new User([
-            'name'         => $d['name'],
-            'organization' => $d['organization'],
-            'email'        => $d['email'],
-            'password'     => $d['password'],
-        ]);
-        $user->role = $d['role']; // set explicitly after validation (not mass-assigned)
-        $user->save();
+        $this->authService->register($d);
 
         return redirect()->route('login')->with('success', 'Account created. You can sign in now.');
     }
 
     public function logout(Request $r)
     {
-        Auth::logout();
+        $this->authService->logout();
         $r->session()->invalidate();
         $r->session()->regenerateToken();
 
