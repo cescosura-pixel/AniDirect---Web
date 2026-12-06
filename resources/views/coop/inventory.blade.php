@@ -30,7 +30,7 @@
       } else {
           $delete = '<form method="POST" action="' . e(route('coop.inventory.destroy', $l)) . '" data-once style="display:inline">'
                   . csrf_field() . method_field('DELETE')
-                  . '<button class="btn sm danger" data-confirm="' . e('Delete “' . $l->name . '”? This can\'t be undone.') . '">Delete</button></form>';
+                  . '<button class="btn sm danger" data-confirm-title="Delete this listing?" data-confirm-label="Delete listing" data-confirm-details="' . e(json_encode([['Produce', $l->name], ['Stock', number_format($l->stock_kg) . ' kg'], ['Price', '₱' . number_format($l->price_per_kg, 2) . ' / kg']], JSON_UNESCAPED_UNICODE)) . '" data-confirm="' . e('“' . $l->name . '” will be removed from the marketplace. This can\'t be undone.') . '">Delete</button></form>';
       }
 
       $status = $l->stock_kg < 1 ? '~err|Out of stock' : ($l->isLowStock() ? '~warn|Low stock' : '~ok|In stock');

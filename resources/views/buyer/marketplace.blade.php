@@ -34,7 +34,8 @@
                 <small class="muted">max {{ number_format($l->stock_kg) }}</small>
               </td>
               <td>₱{{ number_format($line['qty'] * (float) $l->price_per_kg, 2) }}</td>
-              <td><button type="submit" form="rm-{{ $l->id }}" class="btn sm danger">Remove</button></td>
+              <td><button type="submit" form="rm-{{ $l->id }}" class="btn sm danger" data-confirm-title="Remove item?" data-confirm-label="Remove"
+                          data-confirm="{{ $l->name }} will be removed from your requisition.">Remove</button></td>
             </tr>
           @endforeach
           </tbody>
@@ -57,9 +58,15 @@
 
       <div class="actions" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn primary" formaction="{{ route('buyer.cart.checkout') }}"
-                data-confirm="Place order for ₱{{ number_format($total, 2) }}? The cooperative will review it and stock will be reserved for you.">Place order</button>
+                data-confirm-title="Place this order?" data-confirm-label="Place order"
+                data-confirm-details="{{ json_encode(array_merge(
+                    $lines->map(fn ($x) => [$x['listing']->name . ' · ' . number_format($x['qty']) . ' kg', '₱' . number_format($x['qty'] * (float) $x['listing']->price_per_kg, 2)])->all(),
+                    [['Total', '₱' . number_format($total, 2)]]
+                ), JSON_UNESCAPED_UNICODE) }}"
+                data-confirm="The cooperative will review it and the stock is reserved for you. You can still cancel while it is pending.">Place order</button>
         <button class="btn" type="submit">Update quantities</button>
-        <button class="btn danger" type="submit" form="clearReq" data-confirm="Remove everything from your requisition?">Clear all</button>
+        <button class="btn danger" type="submit" form="clearReq" data-confirm-title="Clear requisition?" data-confirm-label="Clear all"
+                data-confirm="Everything will be removed from your requisition.">Clear all</button>
       </div>
       <p class="muted small" style="margin-top:8px">Prices are confirmed at checkout. Set a quantity to 0 and click “Update quantities” to remove an item.</p>
     </form>

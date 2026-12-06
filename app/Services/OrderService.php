@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Order;
+use App\Models\OrderEvent;
 use App\Models\ProduceListing;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
@@ -24,36 +25,36 @@ class OrderService
     {
         $col = $user->role === 'coop' ? 'coop_id' : 'buyer_id';
 
-        return Order::with(['items', 'buyer:id,name,organization', 'coop:id,name,organization'])
+        return Order::with(['items', 'buyer:id,name,organization', 'coop:id,name,organization', 'events.actor:id,name,organization'])
             ->where($col, $user->id)
             ->latest('id')
             ->get();
     }
 
     /** @return bool false when the order was no longer in a state that allows this action */
-    public function accept(Order $order): bool
+    public function accept(Order $order, ?User $actor = null): bool
     {
-        return $this->transition($order, [Order::PENDING], Order::ACCEPTED, false);
+        return $this->transition($order, [Order::PENDING], Order::ACCEPTED, false, $actor);
     }
 
-    public function reject(Order $order): bool
+    public function reject(Order $order, ?User $actor = null): bool
     {
-        return $this->transition($order, [Order::PENDING], Order::REJECTED, true);
+        return $this->transition($order, [Order::PENDING], Order::REJECTED, true, $actor);
     }
 
-    public function cancel(Order $order): bool
+    public function cancel(Order $order, ?User $actor = null): bool
     {
-        return $this->transition($order, [Order::PENDING], Order::CANCELLED, true);
+        return $this->transition($order, [Order::PENDING], Order::CANCELLED, true, $actor);
     }
 
-    public function receive(Order $order): bool
+    public function receive(Order $order, ?User $actor = null): bool
     {
-        return $this->transition($order, [Order::ACCEPTED], Order::COMPLETED, false);
+        return $this->transition($order, [Order::ACCEPTED], Order::COMPLETED, false, $actor);
     }
 
-    private function transition(Order $order, array $from, string $to, bool $restock): bool
+    private function transition(Order $order, array $from, string $to, bool $restock, ?User $actor = null): bool
     {
-        return DB::transaction(function () use ($order, $from, $to, $restock) {
+        return DB::transaction(function () use ($order, $from, $to, $restock, $actor) {
             // Conditional update = only one request can win the transition.
             $n = Order::where('id', $order->id)->whereIn('status', $from)->update(['status' => $to, 'updated_at' => now()]);
             if (! $n) {
@@ -66,6 +67,17 @@ class OrderService
                     }
                 }
             }
+
+            // Record the step in the same DB transaction, so the history can never disagree with the status.
+            OrderEvent::forceCreate([
+                'order_id'    => $order->id,
+                'user_id'     => $actor?->id,
+                'type'        => $to,
+                'from_status' => $order->status,
+                'to_status'   => $to,
+                'amount'      => $order->total,
+            ]);
+
             return true;
         });
     }

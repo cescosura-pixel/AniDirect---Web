@@ -29,18 +29,22 @@
                         @if($u->is(auth()->user()))
                             <small class="muted">You (protected)</small>
                         @else
-                            <form method="POST" action="{{ route('admin.users.role', $u) }}" style="display:inline-flex;gap:6px;align-items:center">
+                            <form method="POST" action="{{ route('admin.users.role', $u) }}" style="display:inline-flex;gap:6px;align-items:center" data-once>
                                 @csrf @method('PATCH')
                                 <select name="role">
                                     @foreach($roles as $k => $label)
                                         <option value="{{ $k }}" @selected($u->role === $k)>{{ $label }}</option>
                                     @endforeach
                                 </select>
-                                <button class="btn sm">Update</button>
+                                <button class="btn sm" data-confirm-title="Change this role?" data-confirm-label="Change role"
+                                        data-confirm-details="{{ json_encode([['Account', $u->email], ['Current role', $roles[$u->role] ?? $u->role]], JSON_UNESCAPED_UNICODE) }}"
+                                        data-confirm="The account's access changes immediately after you confirm.">Update</button>
                             </form>
-                            <form method="POST" action="{{ route('admin.users.destroy', $u) }}" style="display:inline" onsubmit="return confirm('Delete {{ $u->email }}?')">
+                            <form method="POST" action="{{ route('admin.users.destroy', $u) }}" style="display:inline" data-once>
                                 @csrf @method('DELETE')
-                                <button class="btn sm">Delete</button>
+                                <button class="btn sm danger" data-confirm-title="Delete this account?" data-confirm-label="Delete account"
+                                        data-confirm-details="{{ json_encode([['Name', $u->name], ['Email', $u->email], ['Role', $roles[$u->role] ?? $u->role]], JSON_UNESCAPED_UNICODE) }}"
+                                        data-confirm="This permanently removes the account and can't be undone.">Delete</button>
                             </form>
                         @endif
                     </td>

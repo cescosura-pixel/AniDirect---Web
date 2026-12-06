@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\UserService;
+use App\Support\Receipt;
 use DomainException;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -39,7 +40,10 @@ class UserManagementController extends Controller
 
         $user = $this->userService->create($d);
 
-        return redirect()->route('admin.users')->with('success', "Account {$user->email} created as {$user->role}.");
+        return redirect()->route('admin.users')->with('receipt', Receipt::ok(
+            'Account created', "{$user->email} can now sign in.", [
+                ['Name', $user->name], ['Email', $user->email], ['Role', User::ROLES[$user->role]],
+            ]));
     }
 
     public function updateRole(Request $r, User $user)
@@ -52,17 +56,23 @@ class UserManagementController extends Controller
             return back()->with('error', $e->getMessage());
         }
 
-        return redirect()->route('admin.users')->with('success', "{$user->email} is now {$user->role}.");
+        return redirect()->route('admin.users')->with('receipt', Receipt::ok(
+            'Role updated', "{$user->email} was updated.", [
+                ['Email', $user->email], ['New role', User::ROLES[$user->role]],
+            ]));
     }
 
     public function destroy(Request $r, User $user)
     {
+        $email = $user->email;
+
         try {
             $this->userService->delete($user, $r->user());
         } catch (DomainException $e) {
             return back()->with('error', $e->getMessage());
         }
 
-        return redirect()->route('admin.users')->with('success', 'Account deleted.');
+        return redirect()->route('admin.users')->with('receipt', Receipt::ok(
+            'Account deleted', "{$email} was removed.", [['Email', $email]]));
     }
 }

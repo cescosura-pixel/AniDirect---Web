@@ -40,6 +40,7 @@ class Order extends Model
     public function buyer(): BelongsTo { return $this->belongsTo(User::class, 'buyer_id'); }
     public function coop(): BelongsTo  { return $this->belongsTo(User::class, 'coop_id'); }
     public function items(): HasMany   { return $this->hasMany(OrderItem::class); }
+    public function events(): HasMany  { return $this->hasMany(OrderEvent::class); }
 
     public function label(): string { return self::STATUSES[$this->status][0] ?? ucfirst($this->status); }
     public function badge(): string { return self::STATUSES[$this->status][1] ?? 'info'; }

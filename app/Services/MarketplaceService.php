@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Order;
+use App\Models\OrderEvent;
 use App\Models\ProduceListing;
 use App\Models\User;
 use DomainException;
@@ -116,13 +117,13 @@ class MarketplaceService
     /**
      * Place the order(s): one order per cooperative, all-or-nothing.
      *
-     * @return int number of orders created
+     * @return Collection<int, Order> the orders created (one per cooperative)
      * @throws RuntimeException when stock ran out in the meantime (user-facing message)
      */
-    public function placeOrders(User $buyer, Collection $lines, string $deliveryDate, ?string $notes): int
+    public function placeOrders(User $buyer, Collection $lines, string $deliveryDate, ?string $notes): Collection
     {
         return DB::transaction(function () use ($buyer, $lines, $deliveryDate, $notes) {
-            $orders = 0;
+            $orders = collect();
 
             foreach ($lines->groupBy(fn ($l) => $l['listing']->user_id) as $coopId => $group) {
                 $order = new Order();
@@ -164,7 +165,17 @@ class MarketplaceService
 
                 $order->total = $total;
                 $order->save();
-                $orders++;
+
+                OrderEvent::forceCreate([
+                    'order_id'    => $order->id,
+                    'user_id'     => $buyer->id,
+                    'type'        => 'placed',
+                    'from_status' => null,
+                    'to_status'   => Order::PENDING,
+                    'amount'      => $total,
+                ]);
+
+                $orders->push($order->load('coop:id,name,organization'));
             }
 
             return $orders;

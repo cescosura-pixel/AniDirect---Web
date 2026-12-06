@@ -83,6 +83,7 @@
     <footer class="page-footer"><span>© {{ date('Y') }} AniDirect · Direct Agricultural Procurement Platform</span><span>Built for transparent, trusted local sourcing</span></footer>
   </main>
 </div>
+@include('partials.transaction-ui')
 <script src="{{ asset('js/app.js') }}"></script>
 <script>
 // Prevent double submits: forms marked data-once lock their buttons after the first submit.

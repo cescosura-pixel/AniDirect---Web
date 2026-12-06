@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Buyer;
 use App\Http\Controllers\Controller;
 use App\Models\ProduceListing;
 use App\Services\MarketplaceService;
+use App\Support\Receipt;
 use DomainException;
 use Illuminate\Http\Request;
 use RuntimeException;
@@ -103,7 +104,7 @@ class MarketplaceController extends Controller
         }
 
         try {
-            $count = $this->marketplaceService->placeOrders(
+            $orders = $this->marketplaceService->placeOrders(
                 $r->user(), $lines, $r->input('delivery_date'), $r->input('notes')
             );
         } catch (RuntimeException $e) {
@@ -112,9 +113,17 @@ class MarketplaceController extends Controller
 
         $r->session()->forget(self::CART);
 
-        return redirect()->route('buyer.orders')->with('success',
-            $count === 1 ? 'Order placed. The cooperative will review it shortly.'
-                         : "{$count} orders placed (one per cooperative). Each cooperative will review its own order.");
+        $count = $orders->count();
+        $rows = $orders->map(fn ($o) => [$o->reference . ' · ' . ($o->coop->organization ?? $o->coop->name), '₱' . number_format($o->total, 2)])->all();
+        $rows[] = ['Total', '₱' . number_format($orders->sum('total'), 2)];
+        $rows[] = ['Delivery date', \Illuminate\Support\Carbon::parse($r->input('delivery_date'))->format('d M Y')];
+
+        return redirect()->route('buyer.orders')->with('receipt', Receipt::ok(
+            $count === 1 ? 'Order placed' : "{$count} orders placed",
+            $count === 1 ? 'The cooperative will review it shortly. Stock is reserved for you in the meantime.'
+                         : 'One order was created for each cooperative. Each cooperative will review its own order.',
+            $rows,
+        ));
     }
 
     /** Copy edited quantities from the form into the session cart (0 / blank removes the line). */

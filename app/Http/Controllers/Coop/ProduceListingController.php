@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Coop;
 use App\Http\Controllers\Controller;
 use App\Models\ProduceListing;
 use App\Services\ProduceListingService;
+use App\Support\Receipt;
 use DomainException;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -38,7 +39,8 @@ class ProduceListingController extends Controller
     {
         $listing = $this->listingService->create($r->user(), $this->validated($r));
 
-        return redirect()->route('coop.inventory')->with('success', "{$listing->name} added to your inventory.");
+        return redirect()->route('coop.inventory')->with('receipt', Receipt::ok(
+            'Produce added', "{$listing->name} is now in your inventory and visible to buyers.", $this->rows($listing)));
     }
 
     // UPDATE
@@ -63,13 +65,15 @@ class ProduceListingController extends Controller
             return back()->with('error', $e->getMessage());
         }
 
-        return redirect()->route('coop.inventory')->with('success', "{$listing->name} updated.");
+        return redirect()->route('coop.inventory')->with('receipt', Receipt::ok(
+            'Listing updated', "{$listing->name} was updated.", $this->rows($listing->fresh())));
     }
 
     // DELETE
     public function destroy(Request $r, ProduceListing $listing)
     {
         $this->authorizeOwner($r, $listing);
+        $name = $listing->name;
 
         try {
             $this->listingService->delete($listing);
@@ -77,7 +81,18 @@ class ProduceListingController extends Controller
             return back()->with('error', $e->getMessage());
         }
 
-        return redirect()->route('coop.inventory')->with('success', 'Produce listing deleted.');
+        return redirect()->route('coop.inventory')->with('receipt', Receipt::ok(
+            'Listing deleted', "{$name} was removed from your inventory.", [['Produce', $name]]));
+    }
+
+    private function rows(ProduceListing $l): array
+    {
+        return [
+            ['Produce', $l->name],
+            ['Category', $l->category],
+            ['Stock', number_format($l->stock_kg) . ' kg'],
+            ['Price', '₱' . number_format($l->price_per_kg, 2) . ' / kg'],
+        ];
     }
 
     private function validated(Request $r): array
