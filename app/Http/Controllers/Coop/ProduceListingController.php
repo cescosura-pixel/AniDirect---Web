@@ -64,6 +64,7 @@ class ProduceListingController extends Controller
             'harvest_date' => ['nullable', 'date'],
             'notes'        => ['nullable', 'string', 'max:500'],
             'photo'        => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+            'remove_photo' => ['nullable', 'boolean'],
         ];
 
         if (! $isLocked) {
@@ -80,9 +81,12 @@ class ProduceListingController extends Controller
             }
 
             $validated['photo_path'] = $request->file('photo')->store('produce-uploads', 'public');
+        } elseif ($request->boolean('remove_photo') && ! empty($listing->photo_path)) {
+            Storage::disk('public')->delete($listing->photo_path);
+            $validated['photo_path'] = null;
         }
 
-        unset($validated['photo']);
+        unset($validated['photo'], $validated['remove_photo']);
 
         $updated = $this->listings->update($listing, $validated, $isLocked);
 
