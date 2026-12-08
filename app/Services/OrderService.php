@@ -55,28 +55,42 @@ class OrderService
     private function transition(Order $order, array $from, string $to, bool $restock, ?User $actor = null): bool
     {
         return DB::transaction(function () use ($order, $from, $to, $restock, $actor) {
+            $current = Order::where('id', $order->id)->lockForUpdate()->first();
+            if (! $current || ! in_array($current->status, $from, true)) {
+                return false;
+            }
+
+            $previousStatus = $current->status;
+
             // Conditional update = only one request can win the transition.
-            $n = Order::where('id', $order->id)->whereIn('status', $from)->update(['status' => $to, 'updated_at' => now()]);
+            $n = Order::where('id', $current->id)
+                ->whereIn('status', $from)
+                ->update(['status' => $to, 'updated_at' => now()]);
+
             if (! $n) {
                 return false;
             }
+
             if ($restock) {
-                foreach ($order->items as $item) {
+                foreach ($current->items as $item) {
                     if ($item->produce_listing_id) {
-                        ProduceListing::where('id', $item->produce_listing_id)->increment('stock_kg', $item->quantity_kg);
+                        ProduceListing::where('id', $item->produce_listing_id)
+                            ->increment('stock_kg', $item->quantity_kg);
                     }
                 }
             }
 
             // Record the step in the same DB transaction, so the history can never disagree with the status.
             OrderEvent::forceCreate([
-                'order_id'    => $order->id,
+                'order_id'    => $current->id,
                 'user_id'     => $actor?->id,
                 'type'        => $to,
-                'from_status' => $order->status,
+                'from_status' => $previousStatus,
                 'to_status'   => $to,
-                'amount'      => $order->total,
+                'amount'      => $current->total,
             ]);
+
+            $order->refresh();
 
             return true;
         });

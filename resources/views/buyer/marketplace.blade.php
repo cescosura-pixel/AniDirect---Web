@@ -8,6 +8,7 @@
 @section('content')
 @if($errors->any())<div class="alert err">{{ $errors->first() }}</div>@endif
 @foreach($notices as $n)<div class="alert err">{{ $n }}</div>@endforeach
+<div class="alert err" id="zeroQtyAlert" hidden>One or more items have quantity set to 0 kg. Click “Update quantities” to remove 0-kg items or enter at least 1 kg before placing an order.</div>
 
 {{-- ===== Requisition (cart) ===== --}}
 <section class="card" id="requisition" style="margin-bottom:16px">
@@ -29,7 +30,7 @@
               <td>{{ $l->owner->organization ?? $l->owner->name }}</td>
               <td>₱{{ number_format($l->price_per_kg, 2) }}</td>
               <td>
-                <input type="number" name="qty[{{ $l->id }}]" value="{{ $line['qty'] }}" min="0" max="{{ $l->stock_kg }}" step="1"
+                <input type="number" class="req-qty-input" name="qty[{{ $l->id }}]" value="{{ $line['qty'] }}" min="0" max="{{ $l->stock_kg }}" step="1"
                        style="width:100px" aria-label="Quantity of {{ $l->name }} in kg">
                 <small class="muted">max {{ number_format($l->stock_kg) }}</small>
               </td>
@@ -57,21 +58,20 @@
       </div>
 
       <div class="actions" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn primary" formaction="{{ route('buyer.cart.checkout') }}"
+        <button type="submit" id="placeOrderBtn" class="btn primary" formaction="{{ route('buyer.cart.checkout') }}"
                 data-confirm-title="Place this order?" data-confirm-label="Place order"
                 data-confirm-details="{{ json_encode(array_merge(
                     $lines->map(fn ($x) => [$x['listing']->name . ' · ' . number_format($x['qty']) . ' kg', '₱' . number_format($x['qty'] * (float) $x['listing']->price_per_kg, 2)])->all(),
                     [['Total', '₱' . number_format($total, 2)]]
                 ), JSON_UNESCAPED_UNICODE) }}"
                 data-confirm="The cooperative will review it and the stock is reserved for you. You can still cancel while it is pending.">Place order</button>
-        <button class="btn" type="submit">Update quantities</button>
-        <button class="btn danger" type="submit" form="clearReq" data-confirm-title="Clear requisition?" data-confirm-label="Clear all"
+        <button type="submit" class="btn">Update quantities</button>
+        <button type="submit" class="btn danger" form="clearReq" data-confirm-title="Clear requisition?" data-confirm-label="Clear all"
                 data-confirm="Everything will be removed from your requisition.">Clear all</button>
       </div>
       <p class="muted small" style="margin-top:8px">Prices are confirmed at checkout. Set a quantity to 0 and click “Update quantities” to remove an item.</p>
     </form>
 
-    {{-- Separate forms (forms cannot be nested) --}}
     <form id="clearReq" method="POST" action="{{ route('buyer.cart.clear') }}">@csrf @method('DELETE')</form>
     @foreach($lines as $line)
       <form id="rm-{{ $line['listing']->id }}" method="POST" action="{{ route('buyer.cart.remove', $line['listing']) }}">@csrf @method('DELETE')</form>
@@ -102,7 +102,10 @@
         <article class="card produce-card item" data-cat="{{ $l->category }}">
             <div class="produce-art">
                 <span class="produce-category">{{ $l->category }}</span>
-                <span class="produce-emoji">{{ $emoji[$l->category] ?? '🌾' }}</span>
+                <img src="{{ \App\Support\ProduceMedia::imageUrl($l->name, $l->category, $l->photo_path) }}"
+                     alt="{{ $l->name }}"
+                     class="produce-photo"
+                     loading="lazy">
                 <small>VERIFIED COOPERATIVE</small>
             </div>
 
@@ -122,13 +125,13 @@
                 @if($inCart)<p class="small" style="color:var(--teal-dark);font-weight:700;margin:6px 0">In requisition: {{ number_format($inCart) }} kg</p>@endif
 
                 @if($left < 1)
-                    <button class="btn block sm" disabled>Maximum quantity in requisition</button>
+                    <button type="button" class="btn block sm" disabled>Maximum quantity in requisition</button>
                 @else
                     <form method="POST" action="{{ route('buyer.cart.add', $l) }}" data-once style="display:flex;gap:6px">
                         @csrf
                         <input type="number" name="quantity_kg" min="1" max="{{ $left }}" step="1" required placeholder="kg"
                                style="width:90px" aria-label="Quantity of {{ $l->name }} in kg">
-                        <button class="btn primary sm" style="flex:1">＋ Add to requisition</button>
+                        <button type="submit" class="btn primary sm" style="flex:1">＋ Add to requisition</button>
                     </form>
                     <small class="muted">You can add up to {{ number_format($left) }} kg</small>
                 @endif
@@ -138,3 +141,36 @@
 </div>
 @endif
 @endsection
+
+@push('scripts')
+<script>
+(() => {
+  const form = document.getElementById('reqForm');
+  const placeBtn = document.getElementById('placeOrderBtn');
+  const alertBox = document.getElementById('zeroQtyAlert');
+  if (!form || !placeBtn || !alertBox) return;
+
+  const hasInvalidQty = () => [...form.querySelectorAll('.req-qty-input')].some(input => {
+    const val = Number(input.value);
+    return !Number.isFinite(val) || val < 1;
+  });
+
+  const syncAlert = () => {
+    alertBox.hidden = !hasInvalidQty();
+  };
+
+  form.addEventListener('input', event => {
+    if (event.target.classList.contains('req-qty-input')) syncAlert();
+  });
+
+  placeBtn.addEventListener('click', event => {
+    if (hasInvalidQty()) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      alertBox.hidden = false;
+      alertBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, true);
+})();
+</script>
+@endpush

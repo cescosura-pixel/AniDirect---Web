@@ -5,113 +5,116 @@ namespace App\Http\Controllers\Coop;
 use App\Http\Controllers\Controller;
 use App\Models\ProduceListing;
 use App\Services\ProduceListingService;
-use App\Support\Receipt;
-use DomainException;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\View\View;
 
-/**
- * Cooperative produce inventory CRUD. Every route that points here is behind
- * auth + role:coop (see routes/web.php), and each cooperative can only see and
- * change its OWN listings. Validation and the ownership check stay here; the
- * lock / duplicate / history rules live in ProduceListingService.
- */
 class ProduceListingController extends Controller
 {
     public function __construct(
-        protected ProduceListingService $listingService
+        private readonly ProduceListingService $listings
     ) {}
 
-    // READ
-    public function index(Request $r)
+    public function index(Request $request): View
     {
-        $listings = $this->listingService->listingsFor($r->user());
+        $user = $request->user();
 
         return view('coop.inventory', [
-            'listings'   => $listings,
+            'listings'   => $this->listings->forOwner($user),
+            'stats'      => $this->listings->statsForOwner($user),
             'categories' => ProduceListing::CATEGORIES,
-            'stats'      => $this->listingService->stats($listings),
         ]);
     }
 
-    // CREATE
-    public function store(Request $r)
+    public function store(Request $request): RedirectResponse
     {
-        $listing = $this->listingService->create($r->user(), $this->validated($r));
+        $validated = $request->validate([
+            'name'         => ['required', 'string', 'max:100'],
+            'category'     => ['required', 'string', Rule::in(ProduceListing::CATEGORIES)],
+            'stock_kg'     => ['required', 'integer', 'min:0'],
+            'price_per_kg' => ['required', 'numeric', 'min:0.01'],
+            'harvest_date' => ['nullable', 'date'],
+            'notes'        => ['nullable', 'string', 'max:500'],
+            'photo'        => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+        ]);
 
-        return redirect()->route('coop.inventory')->with('receipt', Receipt::ok(
-            'Produce added', "{$listing->name} is now in your inventory and visible to buyers.", $this->rows($listing)));
-    }
-
-    // UPDATE
-    public function update(Request $r, ProduceListing $listing)
-    {
-        $this->authorizeOwner($r, $listing);
-
-        if ($this->listingService->isLocked($listing)) {
-            // Locked fields are disabled in the form (so not submitted); fill them from the record.
-            $r->mergeIfMissing([
-                'name'         => $listing->name,
-                'category'     => $listing->category,
-                'price_per_kg' => $listing->price_per_kg,
-            ]);
+        if ($request->hasFile('photo')) {
+            $validated['photo_path'] = $request->file('photo')->store('produce-uploads', 'public');
         }
 
-        $data = $this->validated($r);
+        unset($validated['photo']);
 
-        try {
-            $this->listingService->update($listing, $data);
-        } catch (DomainException $e) {
-            return back()->with('error', $e->getMessage());
-        }
+        $listing = $this->listings->create($request->user(), $validated);
 
-        return redirect()->route('coop.inventory')->with('receipt', Receipt::ok(
-            'Listing updated', "{$listing->name} was updated.", $this->rows($listing->fresh())));
+        return redirect()
+            ->route('coop.inventory')
+            ->with('status', "Added “{$listing->name}” to your produce inventory.");
     }
 
-    // DELETE
-    public function destroy(Request $r, ProduceListing $listing)
+    public function update(Request $request, ProduceListing $listing): RedirectResponse
     {
-        $this->authorizeOwner($r, $listing);
-        $name = $listing->name;
+        $this->authorizeOwner($request, $listing);
 
-        try {
-            $this->listingService->delete($listing);
-        } catch (DomainException $e) {
-            return back()->with('error', $e->getMessage());
-        }
+        $isLocked = $this->listings->hasActiveOrders($listing);
 
-        return redirect()->route('coop.inventory')->with('receipt', Receipt::ok(
-            'Listing deleted', "{$name} was removed from your inventory.", [['Produce', $name]]));
-    }
-
-    private function rows(ProduceListing $l): array
-    {
-        return [
-            ['Produce', $l->name],
-            ['Category', $l->category],
-            ['Stock', number_format($l->stock_kg) . ' kg'],
-            ['Price', '₱' . number_format($l->price_per_kg, 2) . ' / kg'],
+        $rules = [
+            'stock_kg'     => ['required', 'integer', 'min:0'],
+            'harvest_date' => ['nullable', 'date'],
+            'notes'        => ['nullable', 'string', 'max:500'],
+            'photo'        => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
         ];
+
+        if (! $isLocked) {
+            $rules['name']         = ['required', 'string', 'max:100'];
+            $rules['category']     = ['required', 'string', Rule::in(ProduceListing::CATEGORIES)];
+            $rules['price_per_kg'] = ['required', 'numeric', 'min:0.01'];
+        }
+
+        $validated = $request->validate($rules);
+
+        if ($request->hasFile('photo')) {
+            if (! empty($listing->photo_path)) {
+                Storage::disk('public')->delete($listing->photo_path);
+            }
+
+            $validated['photo_path'] = $request->file('photo')->store('produce-uploads', 'public');
+        }
+
+        unset($validated['photo']);
+
+        $updated = $this->listings->update($listing, $validated, $isLocked);
+
+        return redirect()
+            ->route('coop.inventory')
+            ->with('status', "Updated “{$updated->name}”.");
     }
 
-    private function validated(Request $r): array
+    public function destroy(Request $request, ProduceListing $listing): RedirectResponse
     {
-        return $r->validate([
-            'name'         => 'required|string|max:100',
-            'category'     => ['required', Rule::in(ProduceListing::CATEGORIES)],
-            'stock_kg'     => 'required|integer|min:0|max:100000000',
-            'price_per_kg' => 'required|numeric|min:0.01|max:999999.99',
-            'harvest_date' => 'nullable|date',
-            'notes'        => 'nullable|string|max:500',
-        ], [
-            'price_per_kg.min'  => 'Price per kg must be at least ₱0.01.',
-            'stock_kg.integer'  => 'Stock must be a whole number of kilograms.',
-        ]);
+        $this->authorizeOwner($request, $listing);
+
+        if ($this->listings->hasOrderHistory($listing)) {
+            return redirect()
+                ->route('coop.inventory')
+                ->withErrors(['listing' => 'Listings with order history cannot be deleted. Set stock to 0 to hide them from buyers instead.']);
+        }
+
+        if (! empty($listing->photo_path)) {
+            Storage::disk('public')->delete($listing->photo_path);
+        }
+
+        $name = $listing->name;
+        $listing->delete();
+
+        return redirect()
+            ->route('coop.inventory')
+            ->with('status', "Deleted “{$name}”.");
     }
 
-    private function authorizeOwner(Request $r, ProduceListing $listing): void
+    private function authorizeOwner(Request $request, ProduceListing $listing): void
     {
-        abort_unless($listing->user_id === $r->user()->id, 403, 'This listing belongs to another cooperative.');
+        abort_unless((int) $listing->user_id === (int) $request->user()->id, 403);
     }
 }

@@ -53,18 +53,18 @@
       <td style="white-space:nowrap">
         @if($role === 'coop' && $o->status === 'pending')
           <form method="POST" action="{{ route('coop.orders.accept', $o) }}" data-once style="display:inline">@csrf
-            <button class="btn sm good" data-confirm-title="Accept this order?" data-confirm-label="Accept order" data-confirm-details="{{ $details }}"
+            <button type="submit" class="btn sm good" data-confirm-title="Accept this order?" data-confirm-label="Accept order" data-confirm-details="{{ $details }}"
               data-confirm="You commit to deliver by {{ $o->delivery_date->format('d M Y') }}. The buyer will see this order as accepted.">Accept</button></form>
           <form method="POST" action="{{ route('coop.orders.reject', $o) }}" data-once style="display:inline">@csrf
-            <button class="btn sm danger" data-confirm-title="Reject this order?" data-confirm-label="Reject order" data-confirm-details="{{ $details }}"
+            <button type="submit" class="btn sm danger" data-confirm-title="Reject this order?" data-confirm-label="Reject order" data-confirm-details="{{ $details }}"
               data-confirm="The reserved stock goes back to your inventory and the buyer is told the order was rejected. This can't be undone.">Reject</button></form>
         @elseif($role === 'buyer' && $o->status === 'pending')
           <form method="POST" action="{{ route('buyer.orders.cancel', $o) }}" data-once style="display:inline">@csrf
-            <button class="btn sm danger" data-confirm-title="Cancel this order?" data-confirm-label="Cancel order" data-confirm-details="{{ $details }}"
+            <button type="submit" class="btn sm danger" data-confirm-title="Cancel this order?" data-confirm-label="Cancel order" data-confirm-details="{{ $details }}"
               data-confirm="The reserved stock is released back to the cooperative. This can't be undone.">Cancel order</button></form>
         @elseif($role === 'buyer' && $o->status === 'accepted')
           <form method="POST" action="{{ route('buyer.orders.receive', $o) }}" data-once style="display:inline">@csrf
-            <button class="btn sm good" data-confirm-title="Confirm delivery?" data-confirm-label="Yes, received" data-confirm-details="{{ $details }}"
+            <button type="submit" class="btn sm good" data-confirm-title="Confirm delivery?" data-confirm-label="Yes, received" data-confirm-details="{{ $details }}"
               data-confirm="Only confirm once everything in this order has arrived. The order will be marked completed and counted as disbursed.">Mark received</button></form>
         @else
           <span class="muted small">—</span>

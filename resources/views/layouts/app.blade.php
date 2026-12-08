@@ -13,7 +13,8 @@
 </head>
 <body class="portal">
 @php
-  $u = auth()->user(); $role = $u->role;
+  $u = auth()->user();
+  $role = in_array($u?->role, ['coop', 'buyer', 'admin'], true) ? $u->role : 'coop';
   $tag = ['coop' => 'COOPERATIVE MANAGER', 'buyer' => 'INSTITUTIONAL BUYER', 'admin' => 'SYSTEM ADMINISTRATION'][$role];
   $navs = [
     'coop' => [
@@ -31,19 +32,19 @@
   ];
   // Real order activity for the bell (admin has none).
   $notifOrders = collect(); $notifCount = 0;
-  if (in_array($role, ['coop', 'buyer'], true)) {
+  if ($u && in_array($role, ['coop', 'buyer'], true)) {
     $col = $role === 'coop' ? 'coop_id' : 'buyer_id';
     $notifOrders = \App\Models\Order::with('items')->where($col, $u->id)->latest('updated_at')->take(3)->get();
     $notifCount = \App\Models\Order::where($col, $u->id)->where('status', $role === 'coop' ? 'pending' : 'accepted')->count();
   }
 @endphp
 <header class="topbar">
-  <button class="burger" id="burger" aria-label="Open navigation" aria-expanded="false">☰</button>
+  <button type="button" class="burger" id="burger" aria-label="Open navigation" aria-expanded="false">☰</button>
   <a class="brand" href="{{ route($role.'.dashboard') }}"><span class="brand-mark">A</span><span class="brand-name">AniDirect</span><span class="brand-divider"></span><span class="brand-role">{{ $tag }}</span></a>
   <div class="top-right">
     <div class="system-state"><i></i>{{ $role === 'admin' ? 'SYSTEM OPERATIONAL' : 'SECURE PORTAL' }}</div>
     <div class="dd">
-      <button class="icon-button bell" data-dd="notif" aria-label="Notifications">♧@if($notifCount > 0)<span class="notification-dot"></span>@endif</button>
+      <button type="button" class="icon-button bell" data-dd="notif" aria-label="Notifications ({{ $notifCount }} actionable)">♧@if($notifCount > 0)<span class="notification-dot"></span>@endif</button>
       <div class="dd-menu" id="notif">
         <div class="dropdown-title">Notifications @if($notifCount > 0)<span class="badge info">{{ $notifCount }} {{ $role === 'coop' ? 'pending' : 'to receive' }}</span>@endif</div>
         @forelse($notifOrders as $n)
@@ -54,8 +55,8 @@
       </div>
     </div>
     <div class="account">
-      <span class="avatar">{{ strtoupper(substr($u->name, 0, 1)) }}</span>
-      <span class="account-copy"><b>{{ $u->name }}</b><small>{{ $u->organization ?? \App\Models\User::ROLES[$role] }}</small></span>
+      <span class="avatar">{{ strtoupper(substr($u?->name ?? 'A', 0, 1)) }}</span>
+      <span class="account-copy"><b>{{ $u?->name ?? 'Account' }}</b><small>{{ $u?->organization ?? \App\Models\User::ROLES[$role] }}</small></span>
     </div>
     <form method="POST" action="{{ route('logout') }}">@csrf<button class="btn logout" title="Log out"><span>↪</span><span class="logout-label">Log out</span></button></form>
   </div>

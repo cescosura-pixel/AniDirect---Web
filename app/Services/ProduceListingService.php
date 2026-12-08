@@ -2,116 +2,110 @@
 
 namespace App\Services;
 
-use App\Models\Order;
 use App\Models\ProduceListing;
 use App\Models\User;
-use DomainException;
-use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
 
-/**
- * Cooperative produce inventory operations.
- *
- *  - A listing with PENDING/ACCEPTED orders is "locked": name, category and price
- *    cannot change (buyers ordered at that price). Stock/notes/harvest still can.
- *  - A listing with any order history cannot be deleted.
- *  - Duplicate listing names (same category) are refused.
- */
 class ProduceListingService
 {
-    /** All listings of one cooperative, with order-history counts. */
-    public function listingsFor(User $owner): Collection
+    public function forOwner(User $user): Collection
     {
-        return ProduceListing::where('user_id', $owner->id)
-            ->withCount([
-                'orderItems as history_count',
-                'orderItems as active_count' => fn ($q) => $q->whereHas('order', fn ($o) => $o->whereIn('status', Order::ACTIVE)),
-            ])
+        return ProduceListing::query()
+            ->where('user_id', $user->id)
             ->orderBy('name')
             ->get();
     }
 
-    /** Summary figures shown at the top of the inventory page. */
-    public function stats(Collection $listings): array
+    public function statsForOwner(User $user): array
     {
+        $items = $this->forOwner($user);
+
         return [
-            'lots'        => $listings->count(),
-            'commodities' => $listings->pluck('name')->unique()->count(),
-            'stock'       => $listings->sum('stock_kg'),
-            'low'         => $listings->filter(fn ($l) => $l->isLowStock())->count(),
-            'avg_price'   => $listings->avg('price_per_kg') ?? 0,
+            'lots'        => $items->count(),
+            'commodities' => $items->pluck('category')->unique()->count(),
+            'stock'       => (int) $items->sum('stock_kg'),
+            'low'         => $items->filter(fn (ProduceListing $l) => $l->isLowStock())->count(),
+            'avg_price'   => (float) ($items->avg('price_per_kg') ?? 0),
         ];
     }
 
-    /**
-     * @throws ValidationException when the owner already has the same name in that category
-     */
-    public function create(User $owner, array $data): ProduceListing
+    public function create(User $user, array $data): ProduceListing
     {
-        if ($this->isDuplicate($owner->id, $data['name'], $data['category'])) {
-            throw ValidationException::withMessages([
-                'name' => "You already have a “{$data['name']}” listing in {$data['category']}. Edit that listing instead of adding a duplicate.",
-            ]);
-        }
+        $this->ensureUniqueNameInCategory($user, $data['name'], $data['category']);
 
-        $listing = new ProduceListing($data);
-        $listing->user_id = $owner->id; // set explicitly (not mass-assigned)
+        $listing = new ProduceListing();
+        $listing->user_id      = $user->id;
+        $listing->name         = trim($data['name']);
+        $listing->category     = $data['category'];
+        $listing->stock_kg     = (int) $data['stock_kg'];
+        $listing->price_per_kg = $data['price_per_kg'];
+        $listing->harvest_date = $data['harvest_date'] ?? null;
+        $listing->notes        = $data['notes'] ?? null;
+        $listing->photo_path   = $data['photo_path'] ?? null;
         $listing->save();
 
         return $listing;
     }
 
-    /** True when active orders exist, which locks name, category and price. */
-    public function isLocked(ProduceListing $listing): bool
+    public function update(ProduceListing $listing, array $data, bool $isLocked = false): ProduceListing
     {
-        return $listing->orderItems()
-            ->whereHas('order', fn ($o) => $o->whereIn('status', Order::ACTIVE))
-            ->exists();
-    }
+        if (! $isLocked) {
+            $name     = $data['name'] ?? $listing->name;
+            $category = $data['category'] ?? $listing->category;
 
-    /**
-     * @throws DomainException     when locked fields are being changed (user-facing message)
-     * @throws ValidationException when the new name duplicates another listing
-     */
-    public function update(ProduceListing $listing, array $data): ProduceListing
-    {
-        if ($this->isLocked($listing) && (
-            $data['name'] !== $listing->name
-            || $data['category'] !== $listing->category
-            || round((float) $data['price_per_kg'], 2) !== round((float) $listing->price_per_kg, 2)
-        )) {
-            throw new DomainException("“{$listing->name}” has active orders, so its name, category and price are locked. Complete or cancel those orders first. You can still update stock, harvest date and notes.");
+            $this->ensureUniqueNameInCategory(
+                $listing->owner()->first() ?? new User(['id' => $listing->user_id]),
+                $name,
+                $category,
+                $listing->id
+            );
+
+            $listing->name         = trim($name);
+            $listing->category     = $category;
+            $listing->price_per_kg = $data['price_per_kg'] ?? $listing->price_per_kg;
         }
 
-        if ($this->isDuplicate($listing->user_id, $data['name'], $data['category'], $listing->id)) {
-            throw ValidationException::withMessages([
-                'name' => "You already have a “{$data['name']}” listing in {$data['category']}.",
-            ]);
+        $listing->stock_kg     = (int) $data['stock_kg'];
+        $listing->harvest_date = $data['harvest_date'] ?? null;
+        $listing->notes        = $data['notes'] ?? null;
+
+        if (array_key_exists('photo_path', $data)) {
+            $listing->photo_path = $data['photo_path'];
         }
 
-        $listing->update($data);
+        $listing->save();
 
         return $listing;
     }
 
-    /**
-     * @throws DomainException when the listing has order history (user-facing message)
-     */
-    public function delete(ProduceListing $listing): void
+    public function hasActiveOrders(ProduceListing $listing): bool
     {
-        if ($listing->orderItems()->exists()) {
-            throw new DomainException("“{$listing->name}” has order history and can't be deleted. Set its stock to 0 to remove it from the marketplace instead.");
-        }
-
-        $listing->delete();
+        return (int) ($listing->active_count ?? 0) > 0;
     }
 
-    private function isDuplicate(int $ownerId, string $name, string $category, ?int $ignoreId = null): bool
+    public function hasOrderHistory(ProduceListing $listing): bool
     {
-        return ProduceListing::where('user_id', $ownerId)
+        return (int) ($listing->history_count ?? 0) > 0;
+    }
+
+    private function ensureUniqueNameInCategory(
+        User $user,
+        string $name,
+        string $category,
+        ?int $ignoreId = null
+    ): void {
+        $exists = ProduceListing::query()
+            ->where('user_id', $user->id)
             ->where('category', $category)
-            ->whereRaw('LOWER(name) = ?', [mb_strtolower(trim($name))])
+            ->whereRaw('LOWER(TRIM(name)) = ?', [mb_strtolower(trim($name))])
             ->when($ignoreId, fn ($q) => $q->where('id', '!=', $ignoreId))
             ->exists();
+
+        if ($exists) {
+            throw ValidationException::withMessages([
+                'name' => 'You already have a listing with this name in the selected category.',
+            ]);
+        }
     }
 }

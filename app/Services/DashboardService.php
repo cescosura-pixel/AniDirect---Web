@@ -13,39 +13,49 @@ class DashboardService
     public function coopDashboard(User $user): array
     {
         $id = $user->id;
-        $orders = Order::with(['items', 'buyer:id,name,organization'])->where('coop_id', $id);
+        $orders = Order::with(['items', 'buyer:id,name,organization'])
+            ->where('coop_id', $id)
+            ->latest('id')
+            ->get();
 
         $listings = ProduceListing::where('user_id', $id)->get();
         $monthStart = now()->startOfMonth();
-        $confirmed = (clone $orders)->whereIn('status', Order::CONFIRMED);
+        $confirmed = $orders->whereIn('status', Order::CONFIRMED);
 
         return [
             'stock'      => $listings->sum('stock_kg'),
             'lots'       => $listings->count(),
             'low'        => $listings->filter(fn ($l) => $l->isLowStock())->count(),
-            'pending'    => (clone $orders)->where('status', Order::PENDING)->count(),
-            'monthRev'   => (clone $confirmed)->where('created_at', '>=', $monthStart)->sum('total'),
-            'chart'      => $this->monthly(Order::where('coop_id', $id)->whereIn('status', Order::CONFIRMED)),
-            'recent'     => (clone $orders)->latest('id')->take(5)->get(),
-            'deliveries' => (clone $orders)->where('status', Order::ACCEPTED)->orderBy('delivery_date')->take(5)->get(),
+            'pending'    => $orders->where('status', Order::PENDING)->count(),
+            'monthRev'   => $confirmed->filter(fn ($o) => $o->created_at >= $monthStart)->sum('total'),
+            'chart'      => $this->monthlyFromCollection($confirmed),
+            'recent'     => $orders->take(5)->values(),
+            'deliveries' => $orders->where('status', Order::ACCEPTED)->sortBy('delivery_date')->take(5)->values(),
         ];
     }
 
     public function buyerDashboard(User $user): array
     {
-        $orders = Order::with(['items', 'coop:id,name,organization'])->where('buyer_id', $user->id);
+        $orders = Order::with(['items', 'coop:id,name,organization'])
+            ->where('buyer_id', $user->id)
+            ->latest('id')
+            ->get();
 
-        $active = (clone $orders)->whereIn('status', Order::ACTIVE)->get();
+        $active = $orders->whereIn('status', Order::ACTIVE);
+        $accepted = $orders->where('status', Order::ACCEPTED);
+        $weekEnd = today()->addDays(7);
 
         return [
-            'committed'   => (clone $orders)->whereIn('status', Order::CONFIRMED)->sum('total'),
+            'committed'   => $orders->whereIn('status', Order::CONFIRMED)->sum('total'),
             'activeCount' => $active->count(),
             'awaiting'    => $active->where('status', Order::PENDING)->count(),
-            'week'        => (clone $orders)->where('status', Order::ACCEPTED)
-                                ->whereBetween('delivery_date', [today(), today()->addDays(7)])->get(),
-            'toReceive'   => (clone $orders)->where('status', Order::ACCEPTED)->count(),
-            'recent'      => (clone $orders)->latest('id')->take(5)->get(),
-            'deliveries'  => (clone $orders)->where('status', Order::ACCEPTED)->orderBy('delivery_date')->take(5)->get(),
+            'week'        => $accepted->filter(
+                fn ($o) => $o->delivery_date && $o->delivery_date->toDateString() >= today()->toDateString()
+                    && $o->delivery_date->toDateString() <= $weekEnd->toDateString()
+            )->values(),
+            'toReceive'   => $accepted->count(),
+            'recent'      => $orders->take(5)->values(),
+            'deliveries'  => $accepted->sortBy('delivery_date')->take(5)->values(),
         ];
     }
 
@@ -83,20 +93,21 @@ class DashboardService
             'receivableN' => $confirmed->where('status', Order::ACCEPTED)->count(),
             'lots'        => $byCommodity->count(),
             'byCommodity' => $byCommodity,
-            'chart'       => $this->monthly(Order::where('coop_id', $id)->whereIn('status', Order::CONFIRMED)),
+            'chart'       => $this->monthlyFromCollection($confirmed),
         ];
     }
 
     /** Last 6 months of revenue (₱ thousands) for the bar chart. */
-    private function monthly($query): array
+    private function monthlyFromCollection($confirmedOrders): array
     {
         $labels = $values = [];
-        $orders = $query->where('created_at', '>=', now()->subMonths(5)->startOfMonth())->get(['total', 'created_at']);
+        $cutoff = now()->subMonths(5)->startOfMonth();
+        $recent = $confirmedOrders->filter(fn ($o) => $o->created_at >= $cutoff);
 
         for ($i = 5; $i >= 0; $i--) {
             $m = now()->subMonths($i);
             $labels[] = $m->format('M');
-            $values[] = round($orders->filter(fn ($o) => $o->created_at->isSameMonth($m))->sum('total') / 1000, 1);
+            $values[] = round($recent->filter(fn ($o) => $o->created_at->isSameMonth($m))->sum('total') / 1000, 1);
         }
 
         return ['labels' => $labels, 'values' => $values];

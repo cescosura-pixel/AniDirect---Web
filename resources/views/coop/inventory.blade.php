@@ -1,9 +1,8 @@
 @extends('layouts.app')
 @section('title','Produce Inventory')@section('crumb','Inventory Management')@section('heading','Produce Inventory Catalog')
 @section('subtitle','Maintain your available produce lots, stock levels and selling prices. In-stock lots are visible to buyers in the marketplace.')
-@section('actions')<button class="btn primary" data-modal="addProduce">＋ Add new produce</button>@endsection
+@section('actions')<button type="button" class="btn primary" data-modal="addProduce">＋ Add new produce</button>@endsection
 @section('content')
-@if($errors->any())<div class="alert err">{{ $errors->first() }}</div>@endif
 <div class="stats">
   <div class="card stat"><small>Total produce lots</small><b>{{ $stats['lots'] }} {{ $stats['lots'] === 1 ? 'lot' : 'lots' }}</b><em>Across {{ $stats['commodities'] }} {{ $stats['commodities'] === 1 ? 'commodity' : 'commodities' }}</em></div>
   <div class="card stat"><small>Total available stock</small><b>{{ number_format($stats['stock']) }} kg</b><em>Not including kg reserved by orders</em></div>
@@ -11,8 +10,7 @@
   <div class="card stat"><small>Average listing price</small><b>₱{{ number_format($stats['avg_price'], 2) }}/kg</b><em>Across your listings</em></div>
 </div>
 @php
-  $emoji = ['Fruits' => '🍌', 'Root Crops' => '🥔', 'Vegetables' => '🥕'];
-  $rows = $listings->map(function ($l) use ($emoji) {
+  $rows = $listings->map(function ($l) {
       $payload = e(json_encode([
           'action'       => route('coop.inventory.update', $l),
           'id'           => $l->id,
@@ -30,14 +28,16 @@
       } else {
           $delete = '<form method="POST" action="' . e(route('coop.inventory.destroy', $l)) . '" data-once style="display:inline">'
                   . csrf_field() . method_field('DELETE')
-                  . '<button class="btn sm danger" data-confirm-title="Delete this listing?" data-confirm-label="Delete listing" data-confirm-details="' . e(json_encode([['Produce', $l->name], ['Stock', number_format($l->stock_kg) . ' kg'], ['Price', '₱' . number_format($l->price_per_kg, 2) . ' / kg']], JSON_UNESCAPED_UNICODE)) . '" data-confirm="' . e('“' . $l->name . '” will be removed from the marketplace. This can\'t be undone.') . '">Delete</button></form>';
+                  . '<button type="submit" class="btn sm danger" data-confirm-title="Delete this listing?" data-confirm-label="Delete listing" data-confirm-details="' . e(json_encode([['Produce', $l->name], ['Stock', number_format($l->stock_kg) . ' kg'], ['Price', '₱' . number_format($l->price_per_kg, 2) . ' / kg']], JSON_UNESCAPED_UNICODE)) . '" data-confirm="' . e('“' . $l->name . '” will be removed from the marketplace. This can\'t be undone.') . '">Delete</button></form>';
       }
 
       $status = $l->stock_kg < 1 ? '~err|Out of stock' : ($l->isLowStock() ? '~warn|Low stock' : '~ok|In stock');
       $lock   = $l->active_count > 0 ? '<br><small class="muted">🔒 ' . $l->active_count . ' active ' . ($l->active_count === 1 ? 'order' : 'orders') . '</small>' : '';
+      $imgUrl = e(\App\Support\ProduceMedia::imageUrl($l->name, $l->category, $l->photo_path ?? null));
+      $thumb  = '<img src="' . $imgUrl . '" alt="' . e($l->name) . '" class="product-thumb-img" loading="lazy">';
 
       return [
-          '!<span class="product-cell"><span class="product-thumb">' . ($emoji[$l->category] ?? '🌾') . '</span><span><b>' . e($l->name) . '</b>' . $lock . '</span></span>',
+          '!<span class="product-cell"><span class="product-thumb">' . $thumb . '</span><span><b>' . e($l->name) . '</b>' . $lock . '</span></span>',
           $l->category,
           number_format($l->stock_kg) . ' kg',
           '₱' . number_format($l->price_per_kg, 2),
@@ -62,7 +62,10 @@
 
 <div class="modal" id="addProduce"><div class="box"><h3 id="produceTitle">Add produce listing</h3>
 <div class="alert err" id="lockNote" hidden></div>
-<form id="produceForm" class="form-grid" method="POST" action="{{ route('coop.inventory.store') }}" data-store-action="{{ route('coop.inventory.store') }}" data-once>
+@if($errors->any())
+  <div class="alert err" id="formErrors">{{ $errors->first() }}</div>
+@endif
+<form id="produceForm" class="form-grid" method="POST" action="{{ route('coop.inventory.store') }}" data-store-action="{{ route('coop.inventory.store') }}" enctype="multipart/form-data" data-once>
 @csrf
 <input type="hidden" name="_method" value="PATCH" id="produceMethod" disabled>
 <input type="hidden" name="listing_id" id="produceId" disabled>
@@ -71,8 +74,12 @@
 <label>Stock available (kg)<input name="stock_kg" type="number" min="0" step="1" value="{{ old('stock_kg') }}" required placeholder="0"></label>
 <label>Price per kg (₱)<input name="price_per_kg" type="number" min="0.01" step=".01" value="{{ old('price_per_kg') }}" required placeholder="0.00"></label>
 <label>Harvest date<input name="harvest_date" type="date" value="{{ old('harvest_date') }}"></label>
+<label class="full">Product photo (optional)
+  <input type="file" name="photo" accept="image/jpeg,image/png,image/webp">
+  <small class="muted">Optional — leave empty to automatically use a matching or category default photo.</small>
+</label>
 <label class="full">Listing notes<textarea name="notes" rows="2" maxlength="500" placeholder="Quality grade, packaging or delivery notes">{{ old('notes') }}</textarea></label>
-<div class="full actions"><button class="btn primary">Save produce listing</button><button type="button" class="btn" data-close>Cancel</button></div>
+<div class="full actions"><button type="submit" class="btn primary">Save produce listing</button><button type="button" class="btn" data-close>Cancel</button></div>
 </form></div></div>
 @endsection
 @push('scripts')
@@ -86,15 +93,23 @@
   const modal = document.getElementById('addProduce');
   const locked = ['name', 'category', 'price_per_kg'].map(n => form.elements[n]);
 
+  const resetBusyState = () => {
+    delete form.dataset.submitted;
+    form.querySelectorAll('button[type="submit"]').forEach(btn => {
+      btn.disabled = false;
+      btn.classList.remove('is-busy');
+    });
+  };
+
   const setLocked = (isLocked, active = 0) => {
     locked.forEach(el => { el.disabled = isLocked; });
     note.hidden = !isLocked;
     if (isLocked) note.textContent = `This listing has ${active} active order${active === 1 ? '' : 's'}, so its name, category and price are locked. You can still update stock, harvest date and notes.`;
   };
 
-  // Switch the single modal between "add" (POST) and "edit" (PATCH) mode.
   const configure = (p) => {
     form.reset();
+    resetBusyState();
     form.action = form.dataset.storeAction;
     method.disabled = true; idField.disabled = true;
     title.textContent = 'Add produce listing';
@@ -112,7 +127,6 @@
   document.querySelectorAll('[data-modal="addProduce"]').forEach(btn =>
     btn.addEventListener('click', () => configure(btn.dataset.produce ? JSON.parse(btn.dataset.produce) : null)));
 
-  // Combined search + category + status filter
   const rows = [...document.querySelectorAll('#inv tbody tr')];
   const q = document.getElementById('invSearch'), cat = document.getElementById('invCat'), st = document.getElementById('invStatus');
   const apply = () => {
@@ -127,7 +141,6 @@
   };
   [q, cat, st].forEach(el => el.addEventListener('input', apply));
 
-  // After a validation error, reopen the form with what the user typed.
   @if($errors->any() && old('name') !== null)
   (() => {
     const old = @json(old());

@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 // NOTE: 'user_id' is deliberately NOT fillable; the controller sets the owner
 // explicitly from the logged-in user (same approach as 'role' on User).
-#[Fillable(['name', 'category', 'stock_kg', 'price_per_kg', 'harvest_date', 'notes'])]
+#[Fillable(['name', 'category', 'stock_kg', 'price_per_kg', 'harvest_date', 'notes', 'photo_path'])]
 class ProduceListing extends Model
 {
     /** Allowed categories (matches the dropdown on the inventory page). */

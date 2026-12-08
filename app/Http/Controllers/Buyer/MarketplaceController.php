@@ -63,8 +63,11 @@ class MarketplaceController extends Controller
         $this->syncQuantities($r);
         ['notices' => $notices] = $this->resolveCart($r);
 
-        $resp = back()->with('success', 'Requisition updated.');
-        return $notices ? $resp->with('error', implode(' ', $notices)) : $resp;
+        if ($notices) {
+            return back()->with('error', implode(' ', $notices));
+        }
+
+        return back()->with('success', 'Requisition updated.');
     }
 
     public function remove(Request $r, ProduceListing $listing)

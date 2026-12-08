@@ -22,7 +22,7 @@
   <section class="card">
     <h3>Upcoming deliveries</h3>
     @forelse($deliveries as $o)
-      <div class="list-item"><span><b>{{ $o->delivery_date->format('d M') }} · {{ $o->summary() }}</b><br><small class="muted">{{ $o->reference }} · {{ $o->coop->organization ?? $o->coop->name }}</small></span><span class="badge ok">Accepted</span></div>
+      <div class="list-item"><span><b>{{ $o->delivery_date->format('d M Y') }} · {{ $o->summary() }}</b><br><small class="muted">{{ $o->reference }} · {{ $o->coop->organization ?? $o->coop->name }}</small></span><span class="badge ok">Accepted</span></div>
     @empty
       <p class="muted center">No accepted deliveries yet.</p>
     @endforelse

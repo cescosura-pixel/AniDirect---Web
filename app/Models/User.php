@@ -62,6 +62,10 @@ class User extends Authenticatable
     /** Route name of this user's own dashboard, e.g. "coop.dashboard". */
     public function dashboardRoute(): string
     {
+        if ($this->role === self::ROLE_ADMIN) {
+            return 'admin.users';
+        }
+
         return array_key_exists($this->role, self::ROLES)
             ? $this->role . '.dashboard'
             : 'login';

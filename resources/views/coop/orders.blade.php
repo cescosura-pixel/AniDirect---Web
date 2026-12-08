@@ -12,12 +12,12 @@
     </div>
 
     <div class="tabs" data-filter="#ord">
-        <button class="on" data-val="">All</button>
-        <button data-val="Pending">Pending</button>
-        <button data-val="Accepted">Accepted</button>
-        <button data-val="Completed">Completed</button>
-        <button data-val="Rejected">Rejected</button>
-        <button data-val="Cancelled">Cancelled</button>
+        <button type="button" class="on" data-val="">All</button>
+        <button type="button" data-val="Pending">Pending</button>
+        <button type="button" data-val="Accepted">Accepted</button>
+        <button type="button" data-val="Completed">Completed</button>
+        <button type="button" data-val="Rejected">Rejected</button>
+        <button type="button" data-val="Cancelled">Cancelled</button>
     </div>
 
     @include('partials.order-list', ['orders' => $orders, 'role' => 'coop', 'id' => 'ord'])

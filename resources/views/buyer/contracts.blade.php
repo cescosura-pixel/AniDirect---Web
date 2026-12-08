@@ -6,7 +6,7 @@
 @section('subtitle', 'Manage standing supply agreements, committed volumes and seasonal procurement plans.')
 
 @section('actions')
-<button class="btn primary">+ Draft New Supply Agreement</button>
+<button class="btn primary" type="button">+ Draft New Supply Agreement</button>
 @endsection
 
 @section('content')
